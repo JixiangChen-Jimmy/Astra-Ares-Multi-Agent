@@ -10,7 +10,15 @@ export function frame(value) {
   return Buffer.concat([size, body]);
 }
 
-const ASTRA_MODELS = new Set(["gpt-6-astra", "Astra-Jev"]);
+const ASTRA_MODELS = new Set([
+  "gpt-6.3-astra",
+  "Astra-6.3-Jev",
+  "gpt-6.2-astra",
+  "Astra-6.2-Jev",
+  // Historical selections can still appear while an older session resumes.
+  "gpt-6-astra",
+  "Astra-Jev",
+]);
 const HIGH_EFFORT_INDEX = EFFORTS.indexOf("high");
 
 function modelEfforts(model, supportedEfforts) {

@@ -23,12 +23,10 @@ import {
   resolve,
 } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readUpstream } from "../src/upstream.mjs";
+import { verifyBinary } from "../src/launch.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const verified = {
-  codex: "accacf313385c7c20901162af3049a3a6d53428e2df3ebed3759450f327ec05d",
-  helper: "b33e8a5283f3c65c2a0aca6d43a59cfe850f624d8fa16992e3cad4fcc27c14e1",
-};
 const exactFiles = [
   "LICENSE",
   "THIRD_PARTY_NOTICES.md",
@@ -45,12 +43,16 @@ const exactFiles = [
   "patches/native-checkpoint.patch",
   "patches/upstream.json",
   "scripts/build-codex.mjs",
+  "scripts/check-upgrade.mjs",
+  "scripts/migrate-provider-alias.py",
+  "scripts/snapshot-profile.py",
   "scripts/package-release.mjs",
   "assets/readme/hero-4109511b346c.svg",
   "bin/ares.mjs",
   "bin/astra-ares.mjs",
   "docs/architecture.md",
   "docs/building.md",
+  "docs/upgrading.md",
   "docs/configuration.md",
   "docs/installation.md",
   "docs/paid-access.md",
@@ -84,6 +86,7 @@ const exactFiles = [
   "src/isolated-evaluator.mjs",
   "src/jev.mjs",
   "src/launch.mjs",
+  "src/upstream.mjs",
   "src/luna-summary.mjs",
   "src/provider-error.mjs",
   "src/task-router.mjs",
@@ -135,7 +138,70 @@ export function releaseFiles(source = root) {
   return [...files].sort();
 }
 
-export function packageRelease({ codex, helper, output }) {
+export function validateReleaseBinaries(
+  { codex, helper, receipt },
+  metadata = readUpstream(),
+) {
+  const path =
+    receipt ??
+    join(dirname(dirname(realpathSync(codex))), "build-receipt.json");
+  const record = JSON.parse(readFileSync(path, "utf8"));
+  if (
+    record.commit !== metadata.commit ||
+    record.version !== metadata.version ||
+    record.patchSha256 !== metadata.patchSha256 ||
+    record.rustToolchain !== metadata.rustToolchain ||
+    record.target !== "x86_64-unknown-linux-gnu" ||
+    record.helperTarget !== "x86_64-unknown-linux-musl"
+  )
+    throw new Error("Build receipt does not match the pinned Linux release");
+  if (
+    !record.binaries ||
+    !/^[0-9a-f]{64}$/.test(record.binaries.codex) ||
+    !/^[0-9a-f]{64}$/.test(record.binaries["codex-code-mode-host"])
+  )
+    throw new Error("Build receipt has no valid binary checksums");
+  if (hash(codex) !== record.binaries.codex)
+    throw new Error("Codex checksum does not match the build receipt");
+  if (hash(helper) !== record.binaries["codex-code-mode-host"])
+    throw new Error("Companion checksum does not match the build receipt");
+  const pinnedHelper = metadata.helpers?.[record.helperTarget]?.binarySha256;
+  if (!/^[0-9a-f]{64}$/.test(pinnedHelper))
+    throw new Error("Pinned Linux companion binary checksum is missing");
+  if (hash(helper) !== pinnedHelper)
+    throw new Error("Companion checksum does not match pinned upstream");
+  verifyBinary(codex);
+  return record;
+}
+
+export function linuxRuntimeRequirements(binary) {
+  const versions = execFileSync("readelf", ["-W", "--version-info", binary], {
+    encoding: "utf8",
+  });
+  const glibcVersions = [...versions.matchAll(/\bGLIBC_(\d+)\.(\d+)\b/g)]
+    .map((match) => [Number(match[1]), Number(match[2])])
+    .sort((a, b) => b[0] - a[0] || b[1] - a[1]);
+  if (!glibcVersions.length)
+    throw new Error(
+      "Cannot determine required glibc version from Codex binary",
+    );
+  const dependencies = execFileSync("readelf", ["-W", "-d", binary], {
+    encoding: "utf8",
+  });
+  const libraries = [
+    ...dependencies.matchAll(/\(NEEDED\).*Shared library: \[([^\]]+)\]/g),
+  ]
+    .map((match) => match[1])
+    .sort();
+  if (!libraries.includes("libc.so.6"))
+    throw new Error("Codex binary does not declare a glibc dependency");
+  return [
+    `glibc >= ${glibcVersions[0].join(".")}`,
+    ...libraries.filter((library) => library !== "libc.so.6"),
+  ];
+}
+
+export function packageRelease({ codex, helper, receipt, output }) {
   if (process.platform !== "linux" || process.arch !== "x64")
     throw new Error(
       "This verified binary release is only for Linux x86_64 GNU",
@@ -156,12 +222,12 @@ export function packageRelease({ codex, helper, output }) {
     lstatSync(destination, { throwIfNoEntry: false })
   )
     throw new Error("Release output already exists; choose a new destination");
-  if (hash(codex) !== verified.codex)
-    throw new Error("Codex checksum does not match the verified Linux build");
-  if (hash(helper) !== verified.helper)
-    throw new Error(
-      "Companion checksum does not match pinned upstream 0.160.1",
-    );
+  const metadata = readUpstream();
+  const buildReceipt = validateReleaseBinaries(
+    { codex, helper, receipt },
+    metadata,
+  );
+  const requiredLibraries = linuxRuntimeRequirements(codex);
   const version = JSON.parse(
     readFileSync(join(root, "package.json"), "utf8"),
   ).version;
@@ -197,13 +263,15 @@ export function packageRelease({ codex, helper, output }) {
           name: "astra-ares-multi-agent",
           version,
           target: "x86_64-unknown-linux-gnu",
-          codexVersion: "0.160.1",
-          requiredLibraries: [
-            "glibc >= 2.39",
-            "libssl.so.3",
-            "libcrypto.so.3",
-            "libgcc_s.so.1",
-          ],
+          codexVersion: metadata.version,
+          codexCommit: metadata.commit,
+          patchSha256: metadata.patchSha256,
+          buildReceipt: {
+            target: buildReceipt.target,
+            helperTarget: buildReceipt.helperTarget,
+            rustToolchain: buildReceipt.rustToolchain,
+          },
+          requiredLibraries,
           files: manifest.sort((a, b) => a.path.localeCompare(b.path)),
         },
         null,
@@ -260,12 +328,12 @@ if (
       const key = process.argv[i];
       const value = process.argv[i + 1];
       if (
-        !["--codex", "--helper", "--output"].includes(key) ||
+        !["--codex", "--helper", "--receipt", "--output"].includes(key) ||
         !value ||
         value.startsWith("--")
       )
         throw new Error(
-          "Expected --codex PATH --helper PATH --output PATH.tar.gz",
+          "Expected --codex PATH --helper PATH [--receipt PATH] --output PATH.tar.gz",
         );
       options[key.slice(2)] = value;
     }

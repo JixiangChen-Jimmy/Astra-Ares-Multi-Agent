@@ -24,6 +24,8 @@ const catalog = JSON.parse(
 const astra = structuredClone(
   catalog.models.find((m) => m.slug === "gpt-6-astra"),
 );
+astra.slug = "gpt-6.3-astra";
+astra.display_name = astra.slug;
 astra.use_responses_lite = true;
 const other = {
   ...structuredClone(astra),
@@ -67,7 +69,7 @@ const server = Bun.serve({
       );
       assert.equal(
         body.model,
-        phase === "second-model" ? "fixture-native-second" : "gpt-6-astra",
+        phase === "second-model" ? "fixture-native-second" : "gpt-6.3-astra",
       );
       requests.push(body);
       const n = requests.length;
@@ -151,7 +153,7 @@ bridge = new Bridge({
   },
 });
 const settings = {
-  model: '"Astra-Jev"',
+  model: '"Astra-6.3-Jev"',
   model_provider: '"fixture"',
   "model_providers.fixture": `{name="OpenAI",base_url="http://127.0.0.1:${server.port}/v1",wire_api="responses",requires_openai_auth=false,supports_websockets=false,request_max_retries=0,stream_max_retries=0}`,
   model_catalog_json: JSON.stringify(join(evidence, "models.json")),
@@ -243,7 +245,7 @@ try {
   });
   rpc.send({ method: "initialized", params: {} });
   const thread = await rpc.call("thread/start", {
-    model: "Astra-Jev",
+    model: "Astra-6.3-Jev",
     cwd: evidence,
     ephemeral: true,
     approvalPolicy: "never",
@@ -347,7 +349,7 @@ try {
   phase = "steer";
   const evaluationsBeforeSteer = states.length;
   run = await startTurn(id, "Identical steer still ends a lease.", {
-    model: "Astra-Jev",
+    model: "Astra-6.3-Jev",
   });
   assert.equal((await run.completed).status, "completed");
   assert.equal(

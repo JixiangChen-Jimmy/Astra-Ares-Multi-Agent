@@ -1,5 +1,6 @@
 {
   "verified_date": "2026-10-07",
+  "status": "historical_not_used_for_6_2_routing",
   "source": {
     "luna": "https://developers.openai.com/api/docs/models/gpt-6-luna",
     "sol": "https://developers.openai.com/api/docs/models/gpt-6.1-sol"

@@ -35,18 +35,6 @@ const request = (routeId = "route-1", kind = "simple_code") => ({
   requestedRole: "luna_worker",
   task: task(kind),
 });
-const selectorResult = (model) => ({
-  status: "ok",
-  mode: "live",
-  confidence: 0.95,
-  live_attempted: true,
-  usage: { input_tokens: 42, output_tokens: 5 },
-  cost: 0.001,
-  model,
-  effort: model === "gpt-6-luna" ? "max" : "medium",
-  ares_model_alias: model === "gpt-6.1-sol" ? "Sol-6.1-Jev" : null,
-});
-
 function frame(value) {
   const body = Buffer.from(JSON.stringify(value));
   const header = Buffer.alloc(4);
@@ -102,7 +90,7 @@ function isRunning(pid) {
   return true;
 }
 
-test("multi-agent routing uses bundled selector and validates custom paths", () => {
+test("multi-agent routing accepts legacy selector config without using it", () => {
   assert.equal(
     validateConfig({ provider: "openrouter", mode: "multi-agent" }).mode,
     "multi-agent",
@@ -134,10 +122,10 @@ test("missing metadata fails and requested role cannot bypass fixed rules", asyn
   extra.task.private_note = "untrusted";
   assert.throws(() => validateRoute(extra), /metadata/);
   for (const [kind, model, effort] of [
-    ["core_implementation", "gpt-6.1-sol", "high"],
-    ["review", "gpt-6-astra", "low"],
-    ["review_core", "gpt-6-astra", "medium"],
-    ["research", "gpt-6.1-sol", "high"],
+    ["core_implementation", "gpt-6.2-sol", "high"],
+    ["review", "gpt-6.3-astra", "low"],
+    ["review_core", "gpt-6.3-astra", "medium"],
+    ["research", "gpt-6.2-sol", "high"],
   ]) {
     const answer = await chooseRoute(task(kind), {
       selector: () => assert.fail("selector called"),
@@ -146,24 +134,25 @@ test("missing metadata fails and requested role cannot bypass fixed rules", asyn
   }
   const core = request("core-1", "core_implementation");
   assert.equal(core.requestedRole, "luna_worker");
-  assert.equal((await chooseRoute(core.task)).model, "gpt-6.1-sol");
+  assert.equal((await chooseRoute(core.task)).model, "gpt-6.2-sol");
 });
 
-test("live eligible selection yields exact Sol alias or Luna max", async () => {
-  for (const [model, kind, expectedModel, expectedRole] of [
-    ["gpt-6.1-sol", "simple_code", "Sol-6.1-Jev", "simple_worker"],
-    ["gpt-6-luna", "execution", "gpt-6-luna", "luna_executor"],
+test("bounded work uses Sol 6.2 adaptive without a model-choice request", async () => {
+  for (const [kind, expectedRole] of [
+    ["simple_code", "simple_worker"],
+    ["execution", "executor"],
   ]) {
     const answer = await chooseRoute(task(kind), {
-      selector: async () => selectorResult(model),
+      selector: () => assert.fail("model-choice selector called"),
     });
-    assert.equal(answer.model, expectedModel);
+    assert.equal(answer.model, "Sol-6.2-Jev");
+    assert.equal(answer.effort, "medium");
     assert.equal(answer.role, expectedRole);
-    assert.equal(answer.source, "jev_live");
+    assert.equal(answer.source, "fixed_rule");
   }
 });
 
-test("failure, uncertainty, mock output and timeout fall back to Sol high", async () => {
+test("failure and uncertainty fall back to plain Sol 6.2 high", async () => {
   const failed = { ...task(), failure_count: 1 };
   assert.equal(
     (await chooseRoute(failed)).reason,
@@ -171,14 +160,13 @@ test("failure, uncertainty, mock output and timeout fall back to Sol high", asyn
   );
   const uncertain = { ...task(), scope: "cross_module" };
   assert.equal((await chooseRoute(uncertain)).effort, "high");
-  for (const result of [
-    { ...selectorResult("gpt-6-luna"), mode: "mock" },
-    { status: "timeout" },
-    { ...selectorResult("gpt-6-luna"), confidence: 0.7 },
-    { ...selectorResult("gpt-6-luna"), confidence: Number.NaN },
+  for (const taskChange of [
+    { failure_count: 1 },
+    { uncertainty: "high" },
+    { effects_known: false },
   ]) {
-    const answer = await chooseRoute(task(), { selector: async () => result });
-    assert.equal(answer.model, "gpt-6.1-sol");
+    const answer = await chooseRoute({ ...task(), ...taskChange });
+    assert.equal(answer.model, "gpt-6.2-sol");
     assert.equal(answer.effort, "high");
   }
 });
@@ -277,7 +265,7 @@ test("route capacity and TTL reject stale applied confirmations", async () => {
     routeId: "route-1",
     parentThreadId: "parent-1",
     childThreadId: "child-1",
-    model: "gpt-6.1-sol",
+    model: "gpt-6.2-sol",
     effort: "high",
     confirmation: "native_child_context_captured",
   };
@@ -293,27 +281,6 @@ test("route capacity and TTL reject stale applied confirmations", async () => {
   );
   assert.equal(router.usedRouteIds.size, 0);
   await router.handle(first);
-  assert.equal(router.pending.size, 1);
-});
-
-test("in-flight routes count toward capacity", async () => {
-  let complete;
-  const router = new TaskRouter({
-    socketPath: "/unused",
-    script: "/unused",
-    maxPendingRoutes: 1,
-    maxRememberedIds: 2,
-    selector: () =>
-      new Promise((resolve) => {
-        complete = resolve;
-      }),
-  });
-  const first = router.handle(request("route-1"));
-  assert.equal(router.inflightRoutes.size, 1);
-  await assert.rejects(router.handle(request("route-2")), /capacity/);
-  complete(selectorResult("gpt-6-luna"));
-  await first;
-  assert.equal(router.inflightRoutes.size, 0);
   assert.equal(router.pending.size, 1);
 });
 
@@ -336,7 +303,7 @@ test("remembered route and child IDs stay bounded until replay TTL expires", asy
       routeId: `route-${id}`,
       parentThreadId: "parent-1",
       childThreadId: `child-${id}`,
-      model: "gpt-6.1-sol",
+      model: "gpt-6.2-sol",
       effort: "high",
       confirmation: "native_child_context_captured",
     });
@@ -360,18 +327,18 @@ test("wire audit accepts exact applied confirmation once", async () => {
     socketPath: join(dir, "router.sock"),
     script: "/unused",
     record: (event) => records.push(event),
-    selector: async () => selectorResult("gpt-6-luna"),
+    selector: () => assert.fail("model-choice selector called"),
   });
   await router.start();
   try {
     const decision = await exchange(router.socketPath, request());
     assert.deepEqual(
       [decision.type, decision.model, decision.effort, decision.role],
-      ["route_decision", "gpt-6-luna", "max", "luna_worker"],
+      ["route_decision", "Sol-6.2-Jev", "medium", "simple_worker"],
     );
     assert.equal(records.length, 1);
-    assert.deepEqual(records[0].usage, { input_tokens: 42, output_tokens: 5 });
-    assert.equal(records[0].cost, 0.001);
+    assert.equal(records[0].usage, null);
+    assert.equal(records[0].cost, null);
     assert.equal((await exchange(router.socketPath, request())).type, "error");
     const applied = {
       protocol: 1,
@@ -379,12 +346,12 @@ test("wire audit accepts exact applied confirmation once", async () => {
       routeId: "route-1",
       parentThreadId: "parent-1",
       childThreadId: "child-1",
-      model: "gpt-6-luna",
-      effort: "max",
+      model: "Sol-6.2-Jev",
+      effort: "medium",
       confirmation: "native_child_context_captured",
     };
     assert.equal(
-      (await exchange(router.socketPath, { ...applied, model: "gpt-6.1-sol" }))
+      (await exchange(router.socketPath, { ...applied, model: "gpt-6.2-sol" }))
         .type,
       "error",
     );
@@ -399,40 +366,6 @@ test("wire audit accepts exact applied confirmation once", async () => {
     assert.equal(records[0].type, "task_route_decision");
     assert.equal(records[1].confirmation, "native_child_context_captured");
     assert(!JSON.stringify(records).includes(task().description));
-  } finally {
-    await router.stop();
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("disconnect aborts pending selection without a decision", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "ares-router-cancel-"));
-  let stopped = false;
-  const router = new TaskRouter({
-    socketPath: join(dir, "router.sock"),
-    script: "/unused",
-    selector: (_task, signal) =>
-      new Promise((resolve) => {
-        signal.addEventListener(
-          "abort",
-          () => {
-            stopped = true;
-            resolve({ status: "cancelled" });
-          },
-          { once: true },
-        );
-      }),
-  });
-  await router.start();
-  try {
-    const socket = createConnection(router.socketPath);
-    await new Promise((resolve) => socket.once("connect", resolve));
-    socket.write(frame(request("cancel-1")));
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    socket.destroy();
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    assert.equal(stopped, true);
-    assert.equal(router.pending.size, 0);
   } finally {
     await router.stop();
     rmSync(dir, { recursive: true, force: true });

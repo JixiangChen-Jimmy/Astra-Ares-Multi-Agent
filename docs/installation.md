@@ -1,8 +1,8 @@
 # Installation
 
-Astra Ares Multi Agent needs Node.js 22 or newer. Its two modes use a patched Codex CLI; a stock Codex binary cannot provide the native checkpoints. Python 3 is required for the optional task routing scripts.
+Astra Ares Multi Agent needs Node.js 22 or newer. Its two modes use a patched Codex CLI; a stock Codex binary cannot provide the native checkpoints. Python 3 is needed for optional offline selector inspection and source tooling.
 
-## Linux x86_64 archive
+## Existing v0.3.0 Linux x86_64 archive
 
 The locally verified archive is for Linux x86_64 with glibc 2.39 or newer, OpenSSL 3 (`libssl.so.3` and `libcrypto.so.3`), and `libgcc_s.so.1`. This minimum is derived from the binary's versioned glibc symbols; it does not establish compatibility with every distribution meeting that version. The archive includes the patched Codex 0.160.1 binary and its companion. Keep the extracted directory in place after setup because configuration records the binary's absolute path.
 
@@ -23,6 +23,8 @@ Without `npm link`, use `node bin/ares.mjs` and `node bin/astra-ares.mjs` from t
 
 ## Source checkout
 
+The current source uses Codex 0.177.3 with 6.2 model aliases. Build it with the pinned toolchain or use a matching 0.7.0 native artifact after that artifact is verified; older native binaries will be rejected.
+
 Run these commands from a checkout of this repository:
 
 ```sh
@@ -32,7 +34,7 @@ npm link
 ares configure
 ```
 
-Source setup downloads the SHA-256 pinned Codex source archive and matching official code-mode helper, applies the checked patch, and compiles a separate CLI. It needs Rust 1.95.0 through rustup, Git, curl, tar, C/C++ tools, CMake, and pkg-config. Linux also needs OpenSSL development files. Budget at least 10 GB of temporary build space. On macOS install Xcode Command Line Tools; macOS source builds have not been accepted on this new release. Windows is unsupported. See [building.md](building.md) for details.
+Source setup downloads the SHA-256 pinned Codex source archive and matching official code-mode helper, applies the checked patch, and compiles a separate CLI. It needs the toolchain pinned in `patches/upstream.json` through rustup, Git, curl, tar, C/C++ tools, CMake, and pkg-config. Linux also needs OpenSSL development files. Budget at least 10 GB of temporary build space. On macOS install Xcode Command Line Tools; macOS source builds have not been accepted on this release. Windows is unsupported. See [building.md](building.md) for details.
 
 An existing compatible binary can be adopted with `ares setup --binary /absolute/path/to/codex`; its `codex-code-mode-host` companion must be beside it. Setup verifies the checkpoint and version before saving the path.
 

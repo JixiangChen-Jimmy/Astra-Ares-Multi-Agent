@@ -14,7 +14,7 @@ const allEfforts = [
 ];
 
 function checkpoint({
-  model = "gpt-6-astra",
+  model = "gpt-6.2-astra",
   supportedEfforts = allEfforts,
   currentEffort = "ultra",
   step = 1,
@@ -51,7 +51,14 @@ async function confirm(evaluator, decision) {
   });
 }
 
-for (const model of ["gpt-6-astra", "Astra-Jev"]) {
+for (const model of [
+  "gpt-6.3-astra",
+  "Astra-6.3-Jev",
+  "gpt-6.2-astra",
+  "Astra-6.2-Jev",
+  "gpt-6-astra",
+  "Astra-Jev",
+]) {
   test(`${model} exposes no effort above high to Jev`, async () => {
     let evaluated;
     const evaluator = new TurnEvaluator({
@@ -151,7 +158,7 @@ test("Astra refuses checkpoints with no supported effort at or below high", asyn
   assert.equal(evaluations, 0);
 });
 
-for (const model of ["gpt-6-sol", "gpt-6-luna"]) {
+for (const model of ["gpt-6.2-sol", "gpt-6-sol", "gpt-6-luna"]) {
   test(`${model} keeps its full supported effort range`, async () => {
     let evaluated;
     const evaluator = new TurnEvaluator({

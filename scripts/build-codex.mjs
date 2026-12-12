@@ -7,10 +7,11 @@ import {
   chmodSync,
   writeFileSync,
 } from "node:fs";
-import { join, dirname } from "node:path";
+import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
+import { readUpstream } from "../src/upstream.mjs";
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const hash = (file) =>
   createHash("sha256").update(readFileSync(file)).digest("hex");
@@ -44,6 +45,25 @@ export function nativeTargets(
     helper: `${cpu}-${platform === "darwin" ? "apple-darwin" : "unknown-linux-musl"}`,
   };
 }
+export function sourceRustToolchain(source) {
+  const toolchain = readFileSync(
+    join(source, "codex-rs/rust-toolchain.toml"),
+    "utf8",
+  );
+  const match = toolchain.match(
+    /^channel\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"\s*$/m,
+  );
+  if (!match) throw new Error("Cannot read pinned upstream Rust toolchain");
+  return match[1];
+}
+export function assertPinnedToolchain(source, metadata) {
+  const actual = sourceRustToolchain(source);
+  if (actual !== metadata.rustToolchain)
+    throw new Error(
+      `Verified source requires Rust ${actual}, but metadata pins ${metadata.rustToolchain}`,
+    );
+  return actual;
+}
 async function preflightBuild() {
   for (const command of [
     "rustup",
@@ -56,15 +76,12 @@ async function preflightBuild() {
     "cmake",
   ])
     await run(command, ["--version"]);
-  await run("rustup", ["run", "1.95.0", "rustc", "--version"]);
   if (process.platform === "linux")
     await run("pkg-config", ["--exists", "openssl"]);
 }
 export async function buildCodex(home) {
   const target = nativeTargets();
-  const meta = JSON.parse(
-    readFileSync(join(root, "patches/upstream.json"), "utf8"),
-  );
+  const meta = readUpstream();
   const patch = join(root, "patches/native-checkpoint.patch");
   if (hash(patch) !== meta.patchSha256)
     throw new Error("Codex patch checksum mismatch");
@@ -112,7 +129,9 @@ export async function buildCodex(home) {
       `Incomplete or different source at ${source}; inspect and remove this build directory before retrying`,
     );
   }
-  // Cargo reads the upstream-pinned rust-toolchain.toml.
+  const rustToolchain = assertPinnedToolchain(source, meta);
+  await run("rustup", ["run", rustToolchain, "rustc", "--version"]);
+  // Cargo reads the same upstream-pinned rust-toolchain.toml.
   await run(
     "cargo",
     [
@@ -159,7 +178,12 @@ export async function buildCodex(home) {
   const bin = join(home, "bin");
   mkdirSync(bin, { recursive: true, mode: 0o700 });
   const sources = {
-    codex: join(source, "codex-rs/target/dev-small/codex"),
+    codex: join(
+      process.env.CARGO_TARGET_DIR
+        ? resolve(source, "codex-rs", process.env.CARGO_TARGET_DIR)
+        : join(source, "codex-rs/target"),
+      "dev-small/codex",
+    ),
     "codex-code-mode-host": companion,
   };
   for (const [name, from] of Object.entries(sources)) {
@@ -173,6 +197,10 @@ export async function buildCodex(home) {
     JSON.stringify(
       {
         commit: meta.commit,
+        version: meta.version,
+        target: target.build,
+        helperTarget: target.helper,
+        rustToolchain,
         patchSha256: meta.patchSha256,
         binaries: Object.fromEntries(
           Object.keys(sources).map((n) => [n, hash(join(bin, n))]),

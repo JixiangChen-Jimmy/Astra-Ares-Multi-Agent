@@ -12,7 +12,7 @@ jobs:
         with:
           node-version: "22"
       - run: npm ci --ignore-scripts
-      - run: rustup toolchain install 1.95.0 --profile minimal
+      - run: rustup toolchain install "$(node -p 'require("./patches/upstream.json").rustToolchain')" --profile minimal
       - run: node bin/ares.mjs setup
       - run: node bin/astra-ares.mjs --version
       - uses: oven-sh/setup-bun@v2

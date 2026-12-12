@@ -10,7 +10,6 @@ import {
   readKey,
   validateConfig,
   readConfig,
-  readRouteKey,
 } from "../src/config.mjs";
 import { verifyBinary } from "../src/launch.mjs";
 import { Jev } from "../src/jev.mjs";
@@ -29,7 +28,7 @@ Config: $ARES_CONFIG or ~/.config/astra-ares-multi-agent/config.json
 Data:   $ARES_HOME or ~/.local/share/astra-ares-multi-agent
 setup builds an isolated pinned Codex. --binary adopts an already patched build.
 configure reads a key without echo; --key-stdin accepts a piped secret.
-configure-route sets the direct TypeSafe or Zen credential used for task routing.
+configure-route keeps a legacy credential; Sol 6.2 routing does not use it.
 New installations use OpenRouter and adaptive mode. Existing configurations keep their provider.
 Vercel: AI_GATEWAY_API_KEY. Direct TypeSafe: TYPESAFE_API_KEY.
 OpenRouter Decisions: OPENROUTER_API_KEY.
@@ -167,9 +166,8 @@ try {
     const config = loadConfig();
     verifyBinary(config.codexBinary ?? paths.binary);
     const key = readKey(config);
-    if (config.mode === "multi-agent") readRouteKey(config);
     console.log(
-      `Codex checkpoint: compatible\nMode: ${config.mode}\nProvider: ${config.provider}\nCredential: present${config.mode === "multi-agent" ? "\nRouting credential: present" : ""}\nConfig: ${paths.config}`,
+      `Codex checkpoint: compatible\nMode: ${config.mode}\nProvider: ${config.provider}\nCredential: present\nConfig: ${paths.config}`,
     );
     if (options.probe) {
       const decision = await new Jev({
@@ -177,7 +175,7 @@ try {
         provider: config.provider,
         maxLeaseSteps: config.maxLeaseSteps,
       }).decide({
-        model: "gpt-6-astra",
+        model: "gpt-6.2-astra",
         supportedEfforts: ["low", "medium", "high"],
         latestUserPrompt: "Reply READY.",
         publicNotes: [],

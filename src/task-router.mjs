@@ -3,8 +3,8 @@ import { chmodSync } from "node:fs";
 import { createServer } from "node:net";
 
 const MAX_FRAME = 16_384;
-const SOL = "gpt-6.1-sol";
-const SOL_ALIAS = "Sol-6.1-Jev";
+const SOL = "gpt-6.2-sol";
+const SOL_ALIAS = "Sol-6.2-Jev";
 const TASK_KINDS = new Set([
   "core_implementation",
   "simple_code",
@@ -81,7 +81,7 @@ export function validateRoute(message) {
 function fixedDecision(task) {
   if (task.kind === "review" || task.kind === "review_core")
     return {
-      model: "gpt-6-astra",
+      model: "gpt-6.3-astra",
       effort: task.kind === "review" ? "low" : "medium",
       role: task.kind === "review" ? "reviewer" : "reviewer_core",
       source: "fixed_rule",
@@ -106,6 +106,16 @@ function fixedDecision(task) {
   return null;
 }
 
+function boundedDecision(task) {
+  return {
+    model: SOL_ALIAS,
+    effort: "medium",
+    role: task.kind === "simple_code" ? "simple_worker" : "executor",
+    source: "fixed_rule",
+    reason: "sol_adaptive",
+  };
+}
+
 function fallback(task, reason) {
   return {
     model: SOL,
@@ -116,42 +126,8 @@ function fallback(task, reason) {
   };
 }
 
-function telemetry(result) {
-  const usage = result?.usage;
-  return {
-    confidence:
-      typeof result?.confidence === "number" &&
-      Number.isFinite(result.confidence)
-        ? result.confidence
-        : null,
-    live_attempted:
-      typeof result?.live_attempted === "boolean"
-        ? result.live_attempted
-        : null,
-    usage:
-      usage && typeof usage === "object" && !Array.isArray(usage)
-        ? {
-            input_tokens:
-              Number.isSafeInteger(usage.input_tokens) &&
-              usage.input_tokens >= 0
-                ? usage.input_tokens
-                : null,
-            output_tokens:
-              Number.isSafeInteger(usage.output_tokens) &&
-              usage.output_tokens >= 0
-                ? usage.output_tokens
-                : null,
-          }
-        : null,
-    cost:
-      typeof result?.cost === "number" &&
-      Number.isFinite(result.cost) &&
-      result.cost >= 0
-        ? result.cost
-        : null,
-  };
-}
-
+// Retained for callers of the previous selector API. Active Ares routes no longer
+// call a second model-choice service when both eligible paths use Sol 6.2.
 export async function runSelector(
   task,
   { script, signal, timeoutMs = 50_000, routeCredential } = {},
@@ -229,7 +205,7 @@ export async function runSelector(
   });
 }
 
-export async function chooseRoute(task, { selector, signal } = {}) {
+export async function chooseRoute(task) {
   const fixed = fixedDecision(task);
   if (fixed) return fixed;
   if (task.failure_count > 0)
@@ -240,56 +216,7 @@ export async function chooseRoute(task, { selector, signal } = {}) {
     !task.effects_known
   )
     return fallback(task, "uncertain_scope_requires_root");
-  let result;
-  try {
-    result = await selector(task, signal);
-  } catch {
-    return signal?.aborted ? null : fallback(task, "triage_unavailable");
-  }
-  if (signal?.aborted || result?.status === "cancelled") return null;
-  if (result?.status === "timeout")
-    return {
-      ...fallback(task, "triage_timeout"),
-      telemetry: telemetry(result),
-    };
-  if (
-    result?.status !== "ok" ||
-    result.mode !== "live" ||
-    typeof result.confidence !== "number" ||
-    !Number.isFinite(result.confidence) ||
-    result.confidence < 0.8 ||
-    result.confidence > 1
-  )
-    return {
-      ...fallback(task, "triage_unavailable"),
-      telemetry: telemetry(result),
-    };
-  if (
-    result.model === SOL &&
-    result.effort === "medium" &&
-    result.ares_model_alias === SOL_ALIAS
-  )
-    return {
-      model: SOL_ALIAS,
-      effort: "medium",
-      role: task.kind === "simple_code" ? "simple_worker" : "executor",
-      source: "jev_live",
-      reason: "sol_adaptive",
-      telemetry: telemetry(result),
-    };
-  if (result.model === "gpt-6-luna" && result.effort === "max")
-    return {
-      model: "gpt-6-luna",
-      effort: "max",
-      role: task.kind === "simple_code" ? "luna_worker" : "luna_executor",
-      source: "jev_live",
-      reason: "luna_max",
-      telemetry: telemetry(result),
-    };
-  return {
-    ...fallback(task, "invalid_selector_choice"),
-    telemetry: telemetry(result),
-  };
+  return boundedDecision(task);
 }
 
 function frame(value) {
@@ -327,10 +254,6 @@ export class TaskRouter {
       maxPendingRoutes,
       maxRememberedIds,
     });
-    this.selector =
-      selector ??
-      ((task, signal) =>
-        runSelector(task, { script, signal, routeCredential }));
     this.pending = new Map();
     this.inflightRoutes = new Set();
     this.usedRouteIds = new Map();
@@ -404,10 +327,7 @@ export class TaskRouter {
     this.inflightRoutes.add(message.routeId);
     let decision;
     try {
-      decision = await chooseRoute(task, {
-        selector: this.selector,
-        signal,
-      });
+      decision = await chooseRoute(task);
     } finally {
       this.inflightRoutes.delete(message.routeId);
     }

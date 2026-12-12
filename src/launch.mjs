@@ -15,22 +15,23 @@ import { fileURLToPath } from "node:url";
 import { Bridge } from "./bridge.mjs";
 import { IsolatedEvaluator } from "./isolated-evaluator.mjs";
 import { TaskRouter } from "./task-router.mjs";
-import { loadConfig, readRouteKey } from "./config.mjs";
+import { loadConfig } from "./config.mjs";
 import { assertLocalCliArgs } from "./cli-args.mjs";
+import { readUpstream } from "./upstream.mjs";
 const bundledRoles = {
-  worker: "Core implementation; Sol 6.1 high.",
-  simple_worker: "Bounded local code; routed Sol adaptive or Luna max.",
-  executor: "Clear execution; routed Sol adaptive or Luna max.",
-  luna_worker: "Simple local code; Luna max.",
-  luna_executor: "Clear execution; Luna max.",
-  reviewer: "Independent review; Astra low.",
-  reviewer_core: "Core implementation review; Astra medium.",
-  researcher: "Research and complex read-only analysis; Sol 6.1 high.",
+  worker: "Core implementation; Sol 6.2 high.",
+  simple_worker: "Bounded local code; Sol 6.2 adaptive.",
+  executor: "Clear execution; Sol 6.2 adaptive.",
+  luna_worker: "Legacy role for simple local code; Sol 6.2 fixed max.",
+  luna_executor: "Legacy role for clear execution; Sol 6.2 fixed max.",
+  reviewer: "Independent review; Astra 6.3 low.",
+  reviewer_core: "Core implementation review; Astra 6.3 medium.",
+  researcher: "Research and complex read-only analysis; Sol 6.2 high.",
 };
 const bundledPolicy = new URL("../profiles/ROOT_POLICY.md", import.meta.url);
-const bundledSelector = fileURLToPath(
-  new URL("../routing/select_model.py", import.meta.url),
-);
+const packageVersion = JSON.parse(
+  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+).version;
 
 export function resolveLaunchMode(args, config) {
   const forwarded = [];
@@ -64,7 +65,7 @@ export function codexLaunchArgs(args, mode) {
     "-c",
     "features.reasoning_effort_override=true",
     "-c",
-    'model="Astra-Jev"',
+    'model="Astra-6.3-Jev"',
     "-c",
     'model_reasoning_effort="medium"',
   ];
@@ -87,7 +88,30 @@ export function codexLaunchArgs(args, mode) {
       options.push("-c", `agents.${role}.config_file=${JSON.stringify(file)}`);
     }
   }
-  return [...options, ...args];
+  return [...options, ...resolveAgentFast(args)];
+}
+
+// Session policy is persisted by native Codex, not written to global config.
+export function resolveAgentFast(args) {
+  const forwarded = [];
+  const tiers = { on: "priority", off: "default", inherit: "inherit" };
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === "--") {
+      forwarded.push(...args.slice(i));
+      break;
+    }
+    if (arg === "--agent-fast" || arg.startsWith("--agent-fast=")) {
+      const value = arg === "--agent-fast" ? args[++i] : arg.slice(13);
+      if (!Object.hasOwn(tiers, value))
+        throw new Error("--agent-fast requires on, off, or inherit");
+      forwarded.push(
+        "-c",
+        `agents.default_subagent_service_tier=${JSON.stringify(tiers[value])}`,
+      );
+    } else forwarded.push(arg);
+  }
+  return forwarded;
 }
 
 export function codexEnvironment(
@@ -118,15 +142,15 @@ export function codexEnvironment(
 export function verifyBinary(binary) {
   if (!existsSync(binary))
     throw new Error("Patched Codex is missing. Run ares setup.");
+  const upstream = readUpstream();
   const bytes = readFileSync(binary);
   for (const marker of [
-    "CODEX_STEP_CONTROLLER_CONTEXT_V3",
+    `CODEX_STEP_CONTROLLER_CONTEXT_V${upstream.contextProtocol}`,
     "CODEX_TASK_ROUTER_SOCKET",
     "Jev requires its bridge",
-    "Astra Ares",
-    "Luna Ares",
-    "Sol Ares",
-    "Sol 6.1 Ares",
+    "Astra 6.3 Ares",
+    "Sol 6.2 Ares",
+    "default_subagent_service_tier",
   ]) {
     if (!bytes.includes(Buffer.from(marker)))
       throw new Error(
@@ -137,7 +161,7 @@ export function verifyBinary(binary) {
     execFileSync(binary, ["--version"], {
       encoding: "utf8",
       timeout: 5000,
-    }).trim() !== "codex-cli 0.160.1"
+    }).trim() !== `codex-cli ${upstream.version}`
   )
     throw new Error(
       "Unsupported Codex version; rebuild the pinned source with ares setup.",
@@ -149,16 +173,15 @@ export async function launch(args, config = loadConfig()) {
   if (!["darwin", "linux"].includes(process.platform))
     throw new Error("Jev native checkpoint requires macOS or Linux");
   const { mode, forwarded } = resolveLaunchMode(args, config);
-  assertLocalCliArgs(forwarded);
+  assertLocalCliArgs(resolveAgentFast(forwarded));
   const binary = config.codexBinary ?? config.paths.binary;
   verifyBinary(binary);
-  const routeCredential = mode === "multi-agent" ? readRouteKey(config) : null;
   const home = config.codexHome ?? config.paths.codexHome;
   mkdirSync(home, { recursive: true, mode: 0o700 });
   if (!existsSync(join(home, "config.toml")))
     writeFileSync(
       join(home, "config.toml"),
-      'model = "Astra-Jev"\nmodel_provider = "openai"\n',
+      'model = "Astra-6.3-Jev"\nmodel_provider = "openai"\n',
       { mode: 0o600 },
     );
   const auth = join(
@@ -197,8 +220,6 @@ export async function launch(args, config = loadConfig()) {
     mode === "multi-agent"
       ? new TaskRouter({
           socketPath: join(socketDir, "task-router.sock"),
-          script: config.taskRouterScript ?? bundledSelector,
-          routeCredential,
           record,
         })
       : null;
@@ -217,7 +238,7 @@ export async function launch(args, config = loadConfig()) {
     if (taskRouter) await taskRouter.start();
     record({
       type: "cli_started",
-      version: "0.3.0",
+      version: packageVersion,
       mode,
       provider: config.provider,
       maxLeaseSteps: config.maxLeaseSteps,

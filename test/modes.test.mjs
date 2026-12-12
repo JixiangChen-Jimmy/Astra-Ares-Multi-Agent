@@ -15,11 +15,50 @@ import {
   codexEnvironment,
   codexLaunchArgs,
   resolveLaunchMode,
+  resolveAgentFast,
 } from "../src/launch.mjs";
 import { summaryEnvironment } from "../src/luna-summary.mjs";
 import { runSelector } from "../src/task-router.mjs";
+import { readUpstream } from "../src/upstream.mjs";
 
 const cli = resolve("bin/ares.mjs");
+
+test("agent fast selects a child session policy without changing root model or tier", () => {
+  for (const [value, tier] of Object.entries({
+    on: "priority",
+    off: "default",
+    inherit: "inherit",
+  })) {
+    const args = codexLaunchArgs(
+      ["--agent-fast", value, "resume", "thread-id"],
+      "multi-agent",
+    );
+    assert.deepEqual(args.slice(-4), [
+      "-c",
+      `agents.default_subagent_service_tier="${tier}"`,
+      "resume",
+      "thread-id",
+    ]);
+    assert(!args.some((arg) => arg.startsWith("service_tier=")));
+    assert.deepEqual(resolveAgentFast([`--agent-fast=${value}`]), [
+      "-c",
+      `agents.default_subagent_service_tier="${tier}"`,
+    ]);
+  }
+  assert.deepEqual(resolveAgentFast(["--", "--agent-fast", "on"]), [
+    "--",
+    "--agent-fast",
+    "on",
+  ]);
+  assert.deepEqual(resolveAgentFast(["resume", "id"]), ["resume", "id"]);
+  for (const args of [
+    ["--agent-fast"],
+    ["--agent-fast", "--model"],
+    ["--agent-fast=turbo"],
+    ["--agent-fast=toString"],
+  ])
+    assert.throws(() => resolveAgentFast(args), /requires on, off, or inherit/);
+});
 const task = {
   kind: "simple_code",
   description: "Update one synthetic utility.",
@@ -79,8 +118,8 @@ test("setup accepts either mode with the same adopted binary and home", () => {
     [
       "#!/bin/sh",
       "# CODEX_STEP_CONTROLLER_CONTEXT_V3 CODEX_TASK_ROUTER_SOCKET",
-      "# Jev requires its bridge Astra Ares Luna Ares Sol Ares Sol 6.1 Ares",
-      "printf 'codex-cli 0.160.1\\n'",
+      "# Jev requires its bridge Astra 6.3 Ares Sol 6.2 Ares default_subagent_service_tier",
+      `printf 'codex-cli ${readUpstream().version}\\n'`,
     ].join("\n") + "\n",
   );
   chmodSync(binary, 0o700);
@@ -116,7 +155,7 @@ test("launch mode override is temporary and user model/effort arguments remain l
       "--ares-mode",
       "multi-agent",
       "-m",
-      "gpt-6-sol",
+      "gpt-6.2-sol",
       "-c",
       'model_reasoning_effort="high"',
     ],
@@ -127,7 +166,7 @@ test("launch mode override is temporary and user model/effort arguments remain l
   const args = codexLaunchArgs(resolved.forwarded, resolved.mode);
   assert.deepEqual(args.slice(-4), [
     "-m",
-    "gpt-6-sol",
+    "gpt-6.2-sol",
     "-c",
     'model_reasoning_effort="high"',
   ]);
@@ -165,7 +204,7 @@ test("launch mode override is temporary and user model/effort arguments remain l
     ),
   );
   assert(!adaptive.some((arg) => arg.startsWith("developer_instructions=")));
-  assert(adaptive.includes('model="Astra-Jev"'));
+  assert(adaptive.includes('model="Astra-6.3-Jev"'));
   assert(adaptive.includes('model_reasoning_effort="medium"'));
   assert.deepEqual(
     codexLaunchArgs(["-c", "agents.enabled=true"], "adaptive").slice(-2),

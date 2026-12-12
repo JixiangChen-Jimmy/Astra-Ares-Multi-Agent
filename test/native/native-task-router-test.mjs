@@ -22,7 +22,7 @@ mkdirSync(home);
 const base = JSON.parse(
   readFileSync(new URL("../fixtures/models.json", import.meta.url), "utf8"),
 ).models[0];
-const models = ["gpt-6-astra", "gpt-6.1-sol", "gpt-6-luna"].map((slug) => ({
+const models = ["gpt-6.3-astra", "gpt-6.2-sol"].map((slug) => ({
   ...structuredClone(base),
   slug,
   display_name: slug,
@@ -39,9 +39,6 @@ writeFileSync(
     "",
     "[agents.simple_worker]",
     'description = "Fixture simple worker"',
-    "",
-    "[agents.luna_worker]",
-    'description = "Fixture Luna worker"',
     "",
   ].join("\n"),
 );
@@ -83,7 +80,7 @@ const provider = Bun.serve({
         bytes = Bun.zstdDecompressSync(bytes);
       const body = JSON.parse(bytes);
       const threadId = request.headers.get("thread-id");
-      const child = body.model !== "gpt-6-astra";
+      const child = body.model !== "gpt-6.3-astra";
       const applied = records.find(
         (record) =>
           record.type === "task_route_applied" &&
@@ -137,23 +134,9 @@ const provider = Bun.serve({
 const router = new TaskRouter({
   socketPath: join(scratch, "route.sock"),
   record: (record) => records.push(record),
-  selector: async (task) =>
-    task.description.includes("luna")
-      ? {
-          status: "ok",
-          mode: "live",
-          confidence: 0.99,
-          model: "gpt-6-luna",
-          effort: "max",
-        }
-      : {
-          status: "ok",
-          mode: "live",
-          confidence: 0.99,
-          model: "gpt-6.1-sol",
-          effort: "medium",
-          ares_model_alias: "Sol-6.1-Jev",
-        },
+  selector: async () => {
+    throw new Error("Deterministic Sol 6.2 routing must not call external selection");
+  },
 });
 const bridge = new Bridge({
   socketPath: join(scratch, "step.sock"),
@@ -186,7 +169,7 @@ async function waitForChild(name) {
   }
 }
 const settings = {
-  model: '"gpt-6-astra"',
+  model: '"gpt-6.3-astra"',
   model_provider: '"fixture"',
   "model_providers.fixture": `{name="OpenAI",base_url="http://127.0.0.1:${provider.port}/v1",wire_api="responses",requires_openai_auth=false,supports_websockets=false,request_max_retries=0,stream_max_retries=0}`,
   model_catalog_json: JSON.stringify(join(scratch, "models.json")),
@@ -237,7 +220,7 @@ async function runMode(v2) {
     rpc.send({ method: "initialized", params: {} });
     for (const valid of [false, true]) {
       const name = `${v2 ? "v2" : "v1"}-${valid ? "routed" : "missing"}`;
-      const route = v2 ? task("run luna fixture") : task("run sol fixture");
+      const route = task("run adaptive Sol 6.2 fixture");
       const toolArgs = v2
         ? {
             task_name: name.replaceAll("-", "_"),
@@ -249,7 +232,7 @@ async function runMode(v2) {
         Object.assign(toolArgs, {
           task_route: route,
           agent_type: "reviewer",
-          model: "gpt-6-astra",
+          model: "gpt-6.3-astra",
           reasoning_effort: "low",
         });
       const scenario = {
@@ -258,10 +241,10 @@ async function runMode(v2) {
         valid,
         called: false,
         args: toolArgs,
-        childProviderModel: v2 ? "gpt-6-luna" : "gpt-6.1-sol",
+        childProviderModel: "gpt-6.2-sol",
       };
       const created = await rpc.call("thread/start", {
-        model: "gpt-6-astra",
+        model: "gpt-6.3-astra",
         cwd: evidence,
         approvalPolicy: "never",
         sandbox: "read-only",
@@ -302,9 +285,16 @@ async function runMode(v2) {
             (record) => record.type === "task_route_applied",
           );
           assert(applied, `${name}: no applied record`);
-          assert.equal(applied.model, v2 ? "gpt-6-luna" : "Sol-6.1-Jev");
-          assert.equal(applied.effort, v2 ? "max" : "medium");
-          assert.equal(applied.role, v2 ? "luna_worker" : "simple_worker");
+          assert.equal(applied.model, "Sol-6.2-Jev");
+          assert.equal(applied.effort, "medium");
+          assert.equal(applied.role, "simple_worker");
+          assert.equal(applied.source, "fixed_rule");
+          assert(records.some((record) =>
+            record.type === "decision" &&
+            record.threadId === applied.childThreadId &&
+            record.model === "gpt-6.2-sol" &&
+            record.confirmation === "native_step_context_captured"
+          ), `${name}: adaptive Sol 6.2 checkpoint was not applied`);
         } else {
           assert(
             !requests.some((request) => request.name === name && request.child),
@@ -351,6 +341,7 @@ try {
       (record) => record.type === "task_route_decision",
     ),
     applied: records.filter((record) => record.type === "task_route_applied"),
+    childCheckpoints: records.filter((record) => record.type === "decision"),
     childRequests: requests
       .filter((request) => request.child)
       .map(({ name, threadId, model }) => ({ name, threadId, model })),

@@ -13,16 +13,19 @@ import { Bridge } from "../../src/bridge.mjs";
 import { CodexRpc } from "./rpc.mjs";
 const binary = resolve(process.argv[2]),
   evidence = resolve(process.argv[3]);
-const baseModel = process.argv[4] ?? "gpt-6-astra";
+const baseModel = process.argv[4] ?? "gpt-6.3-astra";
 const alias = {
   "gpt-6-astra": "Astra-Jev",
   "gpt-6-sol": "Sol-Jev",
   "gpt-6.1-sol": "Sol-6.1-Jev",
   "gpt-6-luna": "Luna-Jev",
+  "gpt-6.3-astra": "Astra-6.3-Jev",
+  "gpt-6.2-astra": "Astra-6.2-Jev",
+  "gpt-6.2-sol": "Sol-6.2-Jev",
 }[baseModel];
 assert(alias, "Unknown fixture model");
 const displayName =
-  alias === "Sol-6.1-Jev" ? "Sol 6.1 Ares" : alias.replace("-Jev", " Ares");
+  alias.replace("-Jev", " Ares").replace("-6.", " 6.");
 mkdirSync(evidence, { recursive: true });
 const socketDir = mkdtempSync(join(tmpdir(), "cj-select-"));
 const home = join(evidence, "home");

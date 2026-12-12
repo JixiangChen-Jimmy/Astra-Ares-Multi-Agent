@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start with `ares doctor`. Use `ares doctor --probe` only when you want a small billable test of the configured effort provider. It does not test all model permissions or the separate task selector.
+Start with `ares doctor`. Use `ares doctor --probe` only when you want a small billable test of the configured effort provider. It does not test all model permissions.
 
 ## Commands are missing
 
@@ -14,11 +14,11 @@ Both package modes share `<ARES_HOME>/codex-home`, unless `codexHome` is overrid
 
 ## Multi-agent credential error
 
-The task selector requires a direct TypeSafe or legacy Zen key. If your effort evaluator uses OpenRouter or Vercel, run `ares configure-route --provider typesafe` with a TypeSafe key. Keys from different providers are not interchangeable. Adaptive mode does not require a routing credential.
+Current multi-agent routing needs only the configured Jev effort-evaluator credential. If an older installation asks for a separate task-routing key, keep its matching JavaScript and native binary together or upgrade both. Keys from different providers are not interchangeable.
 
 ## Model unavailable
 
-Astra, Sol-6.1 and Luna access comes from your Codex model provider. Jev access does not include those models. Check your native model catalog and login; the project does not invent missing catalog entries or promise access for every account. The legacy Sol-Jev selection still means Sol6, not Sol-6.1.
+Astra 6.3 and Sol 6.2 access comes from your Codex model provider. Jev access does not include those models. Check your native model catalog and login; the project does not invent missing catalog entries or promise access for every account. Historical logical aliases remain available to resume saved sessions.
 
 ## Context limit or decision timeout
 

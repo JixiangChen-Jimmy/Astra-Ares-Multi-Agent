@@ -1,6 +1,6 @@
 {
   "name": "astra-ares-multi-agent",
-  "version": "0.3.0",
+  "version": "0.8.0",
   "description": "Adaptive Jev effort and optional routed Codex agents in one portable profile.",
   "type": "module",
   "license": "MIT",
@@ -20,6 +20,7 @@
     "routing/*.json",
     "routing/*.md",
     "scripts/build-codex.mjs",
+    "scripts/check-upgrade.mjs",
     "patches",
     "README.md",
     "README.zh-CN.md",
@@ -29,7 +30,9 @@
     "config.example.json",
     "docs",
     "ci/README.md",
-    "ci/workflows/*.yml"
+    "ci/workflows/*.yml",
+    "scripts/snapshot-profile.py",
+    "scripts/migrate-provider-alias.py"
   ],
   "scripts": {
     "test": "node --test test/*.test.mjs",

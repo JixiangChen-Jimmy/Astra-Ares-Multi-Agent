@@ -28,6 +28,8 @@ const astra = structuredClone(
   models.models.find((m) => m.slug === "gpt-6-astra"),
 );
 assert(astra);
+astra.slug = "gpt-6.3-astra";
+astra.display_name = astra.slug;
 astra.use_responses_lite = true;
 writeFileSync(
   join(evidenceDir, "models.json"),
@@ -139,7 +141,7 @@ const server = Bun.serve({
   },
 });
 const settings = {
-  model: '"Astra-Jev"',
+  model: '"Astra-6.3-Jev"',
   model_provider: '"fixture"',
   "model_providers.fixture": `{name="OpenAI",base_url="http://127.0.0.1:${server.port}/v1",wire_api="responses",requires_openai_auth=false,supports_websockets=false,request_max_retries=0,stream_max_retries=0}`,
   model_catalog_json: JSON.stringify(join(evidenceDir, "models.json")),
@@ -226,7 +228,7 @@ try {
   });
   rpc.send({ method: "initialized", params: {} });
   const thread = await rpc.call("thread/start", {
-    model: "Astra-Jev",
+    model: "Astra-6.3-Jev",
     cwd: evidenceDir,
     ephemeral: true,
     approvalPolicy: "never",

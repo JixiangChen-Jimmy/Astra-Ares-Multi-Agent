@@ -211,7 +211,8 @@ test("a timed-out summary closes only its own RPC", async () => {
     ),
   ]);
   assert.equal(instances.length, 2);
-  assert(instances.every((instance) => instance.closed));
+  assert.equal(instances[0].closed, true);
+  assert.equal(instances[1].closed, false);
   assert.equal(timed.requestStats.reason, "timeout");
   assert.equal(successful.effort, "low");
   assert.equal(successful.provider, undefined);
@@ -225,7 +226,7 @@ test("transient Luna failure retries once and succeeds within the summary budget
     jev: { decide: async () => ({ effort: "low", leaseSteps: 2 }) },
     summarize: async () => {
       calls++;
-      if (calls === 1) throw new Error("Luna app-server exited");
+      if (calls === 1) throw new Error("Summary app-server exited");
       return JSON.stringify(summary);
     },
     record: (event) => records.push(event),
@@ -269,7 +270,7 @@ test("caller cancellation during retry propagates without another attempt", asyn
     jev: { decide: async () => ({ effort: "low", leaseSteps: 1 }) },
     summarize: async () => {
       calls++;
-      if (calls === 1) throw new Error("Luna app-server exited");
+      if (calls === 1) throw new Error("Summary app-server exited");
       return new Promise(() => {});
     },
     thresholdBytes: 100,
@@ -294,7 +295,7 @@ test("summary attempts share one deadline and leave time for fallback", async ()
     },
     summarize: () => {
       attempts++;
-      if (attempts === 1) throw new Error("Luna app-server exited");
+      if (attempts === 1) throw new Error("Summary app-server exited");
       return new Promise(() => {});
     },
     thresholdBytes: 100,
@@ -314,4 +315,130 @@ test("summary attempts share one deadline and leave time for fallback", async ()
     1,
   );
   evaluator.close();
+});
+
+test("persistent services use deltas, keep threads isolated, and close on shutdown", async () => {
+  const instances = [];
+  const evaluator = new SummaryEvaluator({
+    jev: { decide: async () => ({ effort: "low", leaseSteps: 1 }) },
+    thresholdBytes: 1,
+    rpcFactory: () => {
+      const instance = {
+        bodies: [],
+        closed: false,
+        summarize: async function (body) {
+          this.bodies.push(JSON.parse(body));
+          return JSON.stringify(summary);
+        },
+        close() {
+          this.closed = true;
+        },
+      };
+      instances.push(instance);
+      return instance;
+    },
+  });
+  const original = state();
+  await evaluator.decide(original, { trace: { threadId: "a" } });
+  const updated = {
+    ...original,
+    latestUserPrompt: "New correction",
+    priorUserPrompts: [...original.priorUserPrompts, "New event"],
+  };
+  await evaluator.decide(updated, { trace: { threadId: "a" } });
+  assert.equal(instances.length, 1);
+  const delta = instances[0].bodies[1];
+  assert.deepEqual(delta.changes.priorUserPrompts, { append: ["New event"] });
+  assert.deepEqual(delta.changes.latestUserPrompt, {
+    replace: "New correction",
+  });
+  assert.deepEqual(delta.previous_summary, summary);
+  assert(JSON.stringify(delta).length < JSON.stringify(original).length);
+  await evaluator.decide(
+    { ...updated, step: 99 },
+    { trace: { threadId: "a" } },
+  );
+  assert.equal(instances[0].bodies.length, 2);
+  await evaluator.decide(original, { trace: { threadId: "b" } });
+  assert.equal(instances.length, 2);
+  assert.equal(
+    instances[1].bodies[0].latestUserPrompt,
+    original.latestUserPrompt,
+  );
+  evaluator.close();
+  assert(instances.every((x) => x.closed));
+});
+
+test("timeout does not retry, cooldown skips calls, then recovers with fresh state", async () => {
+  let now = 0,
+    calls = 0;
+  const bodies = [];
+  const evaluator = new SummaryEvaluator({
+    jev: { decide: async () => ({ effort: "low", leaseSteps: 1 }) },
+    thresholdBytes: 1,
+    summaryTimeoutMs: 10,
+    summaryMaxAttempts: 3,
+    cooldownMs: 1000,
+    now: () => now,
+    summarize: async (body) => {
+      calls++;
+      bodies.push(JSON.parse(body));
+      if (calls === 1) return new Promise(() => {});
+      return JSON.stringify(summary);
+    },
+  });
+  const opts = { trace: { threadId: "a" } };
+  assert.equal(
+    (await evaluator.decide(state(), opts)).requestStats.reason,
+    "timeout",
+  );
+  assert.equal(calls, 1);
+  const changed = { ...state(), latestUserPrompt: "Corrected goal" };
+  assert.equal(
+    (await evaluator.decide(changed, opts)).requestStats.reason,
+    "summary_cooldown",
+  );
+  assert.equal(calls, 1);
+  now = 1001;
+  assert.equal((await evaluator.decide(changed, opts)).effort, "low");
+  assert.equal(calls, 2);
+  assert.equal(bodies[1].latestUserPrompt, "Corrected goal");
+  evaluator.close();
+});
+
+test("incremental input captures array replacement and removed fields", async () => {
+  const { incrementalSummaryInput } = await import("../src/luna-summary.mjs");
+  const result = incrementalSummaryInput(
+    { notes: ["old"], goal: "x", obsolete: true },
+    { notes: ["new"], goal: "x" },
+    summary,
+  );
+  assert.deepEqual(result.changes, { notes: { replace: ["new"] } });
+  assert.deepEqual(result.removed_fields, ["obsolete"]);
+  assert.deepEqual(result.source_fields, ["notes", "goal"]);
+});
+
+test("a restarted evaluator rebuilds summary from current source without modifying history", async () => {
+  const source = state();
+  const before = structuredClone(source);
+  const bodies = [];
+  const create = () =>
+    new SummaryEvaluator({
+      thresholdBytes: 1,
+      jev: { decide: async () => ({ effort: "low", leaseSteps: 1 }) },
+      summarize: async (body) => {
+        bodies.push(JSON.parse(body));
+        return JSON.stringify(summary);
+      },
+    });
+  const opts = { trace: { threadId: "resumed-root" } };
+  let evaluator = create();
+  await evaluator.decide(source, opts);
+  evaluator.close();
+  evaluator = create();
+  await evaluator.decide(source, opts);
+  evaluator.close();
+  assert.deepEqual(bodies[0], bodies[1]);
+  assert.equal(bodies[1].latestUserPrompt, source.latestUserPrompt);
+  assert.deepEqual(source, before);
 });
