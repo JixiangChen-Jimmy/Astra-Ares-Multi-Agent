@@ -2,14 +2,16 @@
 
 Astra Ares Multi Agent needs Node.js 22 or newer. Its two modes use a patched Codex CLI; a stock Codex binary cannot provide the native checkpoints. Python 3 is needed for optional offline selector inspection and source tooling.
 
-## Existing v0.3.0 Linux x86_64 archive
+## v0.8.0 Linux x86_64 archive
 
-The locally verified archive is for Linux x86_64 with glibc 2.39 or newer, OpenSSL 3 (`libssl.so.3` and `libcrypto.so.3`), and `libgcc_s.so.1`. This minimum is derived from the binary's versioned glibc symbols; it does not establish compatibility with every distribution meeting that version. The archive includes the patched Codex 0.160.1 binary and its companion. Keep the extracted directory in place after setup because configuration records the binary's absolute path.
+Download the archive and its `.sha256` file from the [v0.8.0 release](https://github.com/JixiangChen-Jimmy/Astra-Ares-Multi-Agent/releases/tag/v0.8.0). Older releases are historical; use v0.8.0 for a new installation.
+
+The locally verified archive is for Linux x86_64 with glibc 2.39 or newer, OpenSSL 3 (`libssl.so.3` and `libcrypto.so.3`), and `libgcc_s.so.1`. This minimum is derived from the binary's versioned glibc symbols; it does not establish compatibility with every distribution meeting that version. The archive includes the patched Codex 0.177.3 binary and its companion. Keep the extracted directory in place after setup because configuration records the binary's absolute path.
 
 ```sh
-sha256sum -c astra-ares-multi-agent-0.3.0-linux-x86_64-gnu.tar.gz.sha256
-tar -xzf astra-ares-multi-agent-0.3.0-linux-x86_64-gnu.tar.gz
-cd astra-ares-multi-agent-0.3.0-linux-x86_64-gnu
+sha256sum -c astra-ares-multi-agent-0.8.0-linux-x86_64-gnu.tar.gz.sha256
+tar -xzf astra-ares-multi-agent-0.8.0-linux-x86_64-gnu.tar.gz
+cd astra-ares-multi-agent-0.8.0-linux-x86_64-gnu
 npm ci --omit=dev
 node bin/ares.mjs setup --binary "$PWD/native/bin/codex"
 npm link
@@ -23,7 +25,7 @@ Without `npm link`, use `node bin/ares.mjs` and `node bin/astra-ares.mjs` from t
 
 ## Source checkout
 
-The current source uses Codex 0.177.3 with 6.2 model aliases. Build it with the pinned toolchain or use a matching 0.7.0 native artifact after that artifact is verified; older native binaries will be rejected.
+The current source uses Codex 0.177.3 with Astra 6.3 for control and review, Sol 6.2 for execution, and Luna for summaries. Build it with the pinned toolchain or use the matching v0.8.0 native artifact; older native binaries will be rejected.
 
 Run these commands from a checkout of this repository:
 

@@ -23,9 +23,9 @@ Adaptive mode does not install the multi-agent routing policy. Multi-agent mode 
 
 ## Install
 
-The current source targets 0.177.3. Existing v0.3.0 downloaded bundles contain 0.160.1 and must be used with their bundled JavaScript. Do not mix a newer checkout with an older native binary. See the [upgrade and history guide](docs/upgrading.md).
+Download the [v0.8.0 release](https://github.com/JixiangChen-Jimmy/Astra-Ares-Multi-Agent/releases/tag/v0.8.0), which bundles patched Codex 0.177.3 and Astra 6.3 routing. Older releases are historical and should not be used for a new installation. Do not mix a newer checkout with an older native binary. See the [upgrade and history guide](docs/upgrading.md).
 
-You need Node.js 22+, npm, your own Codex authentication/model access, and a Jev provider key. Python 3 is used by optional offline selector inspection and source tooling. The historical v0.3.0 prebuilt native target is **Linux x86_64 with glibc and OpenSSL 3**; it is not a musl build. See [installation](docs/installation.md) for exact compatibility and source builds on other targets.
+You need Node.js 22+, npm, your own Codex authentication/model access, and a Jev provider key. Python 3 is used by optional offline selector inspection and source tooling. The v0.8.0 prebuilt native target is **Linux x86_64 with glibc 2.39+ and OpenSSL 3**; it is not a musl build. See [installation](docs/installation.md) for exact compatibility and source builds on other targets.
 
 For a downloaded native bundle, extract it, enter its directory, then run:
 

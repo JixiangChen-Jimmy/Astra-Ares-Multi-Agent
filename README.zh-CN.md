@@ -11,9 +11,9 @@
 
 ## 安装和配置
 
-当前源码面向 0.177.3；已有 v0.3.0 下载包仍包含 0.160.1，应使用包内配套脚本，不能与新版源码混用。长期升级、固定会话目录和回退说明见[维护指南](docs/upgrading.md)。
+请下载 [v0.8.0 发布包](https://github.com/JixiangChen-Jimmy/Astra-Ares-Multi-Agent/releases/tag/v0.8.0)，内含配套的 Codex 0.177.3 和 Astra 6.3 路由。旧版仅作历史存档，不建议新安装使用，也不能与新版源码混用。长期升级、固定会话目录和回退说明见[维护指南](docs/upgrading.md)。
 
-需要 Node.js 22+、npm、你自己的 Codex 模型访问权限和 Jev API key。Python 3 用于可选的离线选择器检查及源码构建工具。旧版 v0.3.0 预编译包实际验证的平台为 Linux x86_64，依赖 glibc 和 OpenSSL 3；其他平台的源码构建要求见[安装说明](docs/installation.md)。
+需要 Node.js 22+、npm、你自己的 Codex 模型访问权限和 Jev API key。Python 3 用于可选的离线选择器检查及源码构建工具。v0.8.0 预编译包实际验证的平台为 Linux x86_64，依赖 glibc 2.39+ 和 OpenSSL 3；其他平台的源码构建要求见[安装说明](docs/installation.md)。
 
 下载并解压原生发布包，进入解压目录：
 
